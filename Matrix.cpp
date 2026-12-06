@@ -1,4 +1,4 @@
-/** @file matrix.cpp
+/** @file Matrix.cpp
 	@brief		Matrix class file
 	@author		Colombe M'boungou
 	@date		January 2020
@@ -6,8 +6,12 @@
 
 #include "Matrix.h"
 
-#include <stdio.h>
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <cstring>
 #include <iostream>
+#include <utility>
 
 using namespace std;
 
@@ -18,9 +22,10 @@ using namespace std;
 * @param[in]	j	int The column index
 * @return	size_t	The index of the element at row i ; column j
 */
-size_t Matrix::index(int i, int j)
+size_t Matrix::index(int i, int j) const
 {
-	return j + this->Cols * i;
+	assert(i >= 0 && i < this->Rows && j >= 0 && j < this->Cols);
+	return (size_t)j + (size_t)this->Cols * (size_t)i;
 }
 
 /*0 1 2 3
@@ -28,61 +33,97 @@ size_t Matrix::index(int i, int j)
 8 9 10 11*/
 
 /**
+* @brief	initialize an empty 0 x 0 matrix
+*/
+Matrix::Matrix() : Rows(0), Cols(0), Array(nullptr)
+{
+}
+
+/**
 * @brief	initialize a uniform zero matrix
 *
-* @param[in]		rows int	The row index
-* @param[in]		cols int	The column index
-* @return	Matrix		The initialized matrix
+* @param[in]		rows int	The number of rows
+* @param[in]		cols int	The number of columns
 */
-Matrix::Matrix(int rows, int cols)
+Matrix::Matrix(int rows, int cols) : Matrix(rows, cols, 0.0)
 {
-	this->Array =(double*)calloc(rows * cols, sizeof(double));
-	// new double[rows * cols];//
-
-	this->Rows = rows;
-	this->Cols = cols;
-	double* p_element = this->Array;
-
-	for (int i = 0; i < rows * cols; i++)
-	{
-		*p_element++ = 0;
-	}
 }
+
 /**
 * @brief	initialize a uniform matrix
 *
-* @param[in]	rows	The row index
-* @param[in]	cols	The column index
+* @param[in]	rows	The number of rows
+* @param[in]	cols	The number of columns
 * @param[in]	value	The value of all the elements
-* @return	Matrix		The initialized matrix
 */
 Matrix::Matrix(int rows, int cols, double value)
 {
-	
-	this->Array = new double[rows * cols];// (double*)malloc(rows * cols * sizeof(double));
+	assert(rows >= 0 && cols >= 0);
+	this->Array = new double[(size_t)rows * cols];
 	this->Rows = rows;
 	this->Cols = cols;
 
 	double* p_element = this->Array;
-	for (int i = 0; i < rows * cols; i++)
+	for (size_t i = 0; i < (size_t)rows * cols; i++)
 	{
 		*p_element++ = value;
 	}
 }
 
 /**
-* @brief	default matrix destructor
+* @brief	copy constructor : the elements are copied into a new buffer
+*
+* @param[in]	other	The matrix to copy
+*/
+Matrix::Matrix(const Matrix& other) : Matrix(other.Rows, other.Cols)
+{
+	memcpy(this->Array, other.Array, sizeof(double) * (size_t)Rows * Cols);
+}
+
+/**
+* @brief	move constructor : takes over the buffer of other, which becomes 0 x 0
+*
+* @param[in,out]	other	The matrix to move from
+*/
+Matrix::Matrix(Matrix&& other) noexcept : Rows(other.Rows), Cols(other.Cols), Array(other.Array)
+{
+	other.Rows = 0;
+	other.Cols = 0;
+	other.Array = nullptr;
+}
+
+/**
+* @brief	assignment (copy-and-swap) : other is a copy, or the moved matrix
+*
+* @param[in]	other	The matrix to assign
+* @return	Matrix&		This matrix
+*/
+Matrix& Matrix::operator=(Matrix other)
+{
+	swap(this->Rows, other.Rows);
+	swap(this->Cols, other.Cols);
+	swap(this->Array, other.Array);
+	return *this;
+}
+
+/**
+* @brief	matrix destructor, releases the buffer
 */
 Matrix::~Matrix()
 {
-
+	delete[] this->Array;
 }
 
+/**
+* @brief	release the buffer before the end of scope, the matrix becomes 0 x 0
+*			calling it is optional and safe: the destructor will not free twice
+*/
 void Matrix::free(void)
 {
-	//free(this->Array);
-	delete[] Array;
-	this->Array = 0;
+	delete[] this->Array;
+	this->Array = nullptr;
+	this->Rows = 0;
+	this->Cols = 0;
 }
 
 /**
@@ -96,18 +137,9 @@ Matrix Matrix::Identity(int rows, int cols)
 {
 	Matrix identity = Matrix(rows, cols);
 
-	for (int i = 0; i < rows; i++)
+	for (int i = 0; i < min(rows, cols); i++)
 	{
-		for (int j = 0; j < cols; j++)
-		{
-			if (i == j)
-			{
-				double* p_element = identity.pointer(i, j);
-				*p_element = 1;
-			}
-		}
-
-
+		identity.set(i, i, 1);
 	}
 
 	return identity;
@@ -119,7 +151,7 @@ Matrix Matrix::Identity(int rows, int cols)
 *
 * @return	The  number of rows
 */
-int Matrix::getRows(void)
+int Matrix::getRows(void) const
 {
 	return this->Rows;
 }
@@ -131,7 +163,7 @@ int Matrix::getRows(void)
 *
 * @return	The  number of columns
 */
-int Matrix::getCols(void)
+int Matrix::getCols(void) const
 {
 	return this->Cols;
 }
@@ -158,23 +190,44 @@ double* Matrix::getArray(void)
 */
 double* Matrix::pointer(int i, int j)
 {
-	double* address = this->Array + this->index(i, j);
-	return address;
+	return this->Array + this->index(i, j);
 }
 
 /**
-* @brief	get the pointer to the element at row i , column j of a matrix
+* @brief	get the pointer to the element at row i , column j of a const matrix
 *
 * @param[in]	i	The row index
 * @param[in]	j	The column index
-* @return	double*	The pointer to the element at row i , column j
+* @return	const double*	The pointer to the element at row i , column j
 */
-double Matrix::element(int i, int j)
+const double* Matrix::pointer(int i, int j) const
 {
-	double* p = this->pointer(i,j);
-	return *p;
+	return this->Array + this->index(i, j);
 }
 
+/**
+* @brief	get the element at row i , column j of a matrix
+*
+* @param[in]	i	The row index
+* @param[in]	j	The column index
+* @return	double	The element at row i , column j
+*/
+double Matrix::element(int i, int j) const
+{
+	return *this->pointer(i, j);
+}
+
+/**
+* @brief	set the element at row i , column j of a matrix
+*
+* @param[in]	i	The row index
+* @param[in]	j	The column index
+* @param[in]	x	The new value
+*/
+void Matrix::set(int i, int j, double x)
+{
+	*this->pointer(i, j) = x;
+}
 
 
 
@@ -182,140 +235,157 @@ double Matrix::element(int i, int j)
  * @brief	add two matrices together
  *
  * @param[in]	b	The other matrix to add with
- * @return		Matrix		The result of the addition
+ * @return		Matrix		The result of the addition, or a 0 x 0 matrix if the sizes differ
  */
 
-Matrix  Matrix::operator+(Matrix& b)
+Matrix  Matrix::operator+(const Matrix& b) const
 {
 	int rows = this->getRows();
 	int cols = this->getCols();
-	Matrix m = Matrix(rows, cols);
 
 	if ((rows != b.getRows()) || (cols != b.getCols()))
 	{
 		return  Matrix(0, 0);
 	}
 
+	Matrix m = Matrix(rows, cols);
 	double* p_m = m.Array;
-	double* p_a = this->Array;
-	double* p_b = b.Array;
+	const double* p_a = this->Array;
+	const double* p_b = b.Array;
 
-	//only  1 loop  also works
-	for (int i = 0; i < rows; i++)
+	for (size_t i = 0; i < (size_t)rows * cols; i++)
 	{
-		for (int j = 0; j < cols; j++)
-		{
-			*p_m++ = *p_a++ + *p_b++;
-		}
+		*p_m++ = *p_a++ + *p_b++;
 	}
 	return m;
 }
 
 /**
- * @brief	substract two matrices together
+ * @brief	substract two matrices
  *
- * @param[in]	b	The other matrix to add with
- * @return		Matrix		The result of the addition
+ * @param[in]	b	The matrix to substract
+ * @return		Matrix		The result of the substraction, or a 0 x 0 matrix if the sizes differ
  */
 
-Matrix  Matrix::operator-(Matrix& b)
+Matrix  Matrix::operator-(const Matrix& b) const
 {
 	int rows = this->getRows();
 	int cols = this->getCols();
-	Matrix m = Matrix(rows, cols);
 
 	if ((rows != b.getRows()) || (cols != b.getCols()))
 	{
 		return  Matrix(0, 0);
 	}
 
+	Matrix m = Matrix(rows, cols);
 	double* p_m = m.Array;
-	double* p_a = this->Array;
-	double* p_b = b.Array;
+	const double* p_a = this->Array;
+	const double* p_b = b.Array;
 
-	//only  1 loop  also works
-	for (int i = 0; i < rows; i++)
+	for (size_t i = 0; i < (size_t)rows * cols; i++)
 	{
-		for (int j = 0; j < cols; j++)
-		{
-			*p_m++ = *p_a++ - *p_b++;
-		}
+		*p_m++ = *p_a++ - *p_b++;
 	}
 	return m;
 }
 
 /**
- * @brief	multiply two matrices together
+ * @brief	multiply two matrices together (naive algorithm)
  *
- * @param[in,out]	b	The other matrix to multiply with
- * @return			Matrix		The result of the multiplication
+ * @param[in]	b	The other matrix to multiply with
+ * @return			Matrix		The result of the multiplication, or a 0 x 0 matrix if the sizes are incompatible
  */
 
-Matrix  Matrix::operator*(Matrix& b)
+Matrix  Matrix::operator*(const Matrix& b) const
 {
 	int rows = this->getRows();
-	int cols = this->getCols();
+	int cols = b.getCols();
+	int inner = this->getCols();
 
-	if (cols != b.getRows())
+	if (inner != b.getRows())
 	{
 		return  Matrix(0, 0);
 	}
 
-	Matrix m = Matrix(rows, b.getCols());
+	Matrix m = Matrix(rows, cols);
 
-	int cols_rows = cols;
-	double* p_m = m.Array;
-
-
+	// i-k-j order : the inner loop walks both b and m row by row (cache friendly)
 	for (int i = 0; i < rows; i++)
 	{
-		for (int j = 0; j < cols; j++)
+		double* p_m_row = m.pointer(i, 0);
+		for (int k = 0; k < inner; k++)
 		{
-			double* p_a = this->Array;
-			double* p_b = b.Array;
-			double sum = 0;
-			for (int k = 0; k < cols_rows; k++)
+			double a_ik = this->element(i, k);
+			const double* p_b_row = b.Array + (size_t)k * cols;
+			for (int j = 0; j < cols; j++)
 			{
-
-				double a_ik = *this->pointer(i, k);
-				double b_kj = *b.pointer(k, j);
-				sum += a_ik * b_kj;
-
+				p_m_row[j] += a_ik * p_b_row[j];
 			}
-			*p_m++ = sum;
-
 		}
 	}
 	return m;
 }
 
-bool Matrix::operator==(Matrix& b)
+/**
+ * @brief	exact equality test
+ *
+ * @param[in]	b	The other matrix
+ * @return		bool	true if both matrices have the same size and the same elements
+ */
+bool Matrix::operator==(const Matrix& b) const
 {
-
 	if (this->getRows() != b.getRows() || this->getCols() != b.getCols())
 	{
-		cerr << " Warning! Matrices have different sizes." << endl;
 		return false;
 	}
-	else 
+	for (size_t i = 0; i < (size_t)Rows * Cols; i++)
 	{
-		for (int i = 0; i < this->getRows(); i++)
+		if (this->Array[i] != b.Array[i])
 		{
-			for (int j = 0; j < this->getCols(); j++)
-			{
-				if (this->element(i, j) != b.element(i, j))
-				{
-					return false;
-				}
-			}
+			return false;
 		}
 	}
 	return true;
 }
-bool Matrix::operator!=(Matrix& b)
-{
 
+/**
+ * @brief	exact inequality test
+ *
+ * @param[in]	b	The other matrix
+ * @return		bool	negation of operator==
+ */
+bool Matrix::operator!=(const Matrix& b) const
+{
 	return !(this->operator==(b));
+}
+
+/**
+ * @brief	approximate equality test, robust to floating point rounding
+ *
+ * Elements x and y are considered equal when |x - y| <= tolerance * max(1, |x|, |y|).
+ * Use it to compare results of different algorithms (e.g. Strassen vs naive product).
+ *
+ * @param[in]	b			The other matrix
+ * @param[in]	tolerance	The relative tolerance
+ * @return		bool		true if both matrices have the same size and close elements
+ */
+bool Matrix::isClose(const Matrix& b, double tolerance) const
+{
+	if (this->getRows() != b.getRows() || this->getCols() != b.getCols())
+	{
+		return false;
+	}
+	for (size_t i = 0; i < (size_t)Rows * Cols; i++)
+	{
+		double x = this->Array[i];
+		double y = b.Array[i];
+		double scale = max(1.0, max(fabs(x), fabs(y)));
+		if (fabs(x - y) > tolerance * scale)
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 /**
@@ -324,102 +394,106 @@ bool Matrix::operator!=(Matrix& b)
  * @param[in]	scalar	The scalar to multiply the matrix with
  * @return		Matrix			The result
  */
-Matrix  Matrix::operator*(double  scalar)
+Matrix  Matrix::operator*(double  scalar) const
 {
-
 	return this->multiply(scalar);
-
 }
+
 /**
  * @brief	multiply a matrix with a scalar
  *
  * @param[in]	scalar	The scalar to multiply the matrix with
  * @return		Matrix			The result
  */
-Matrix Matrix::multiply(double scalar)
+Matrix Matrix::multiply(double scalar) const
 {
 	int rows = this->Rows;
 	int  cols = this->Cols;
 	Matrix M = Matrix(rows, cols);
 
-	double* a_element = this->Array;
+	const double* a_element = this->Array;
 	double* m_element = M.Array;
-	for (int i = 0; i < rows * cols; i++)
+	for (size_t i = 0; i < (size_t)rows * cols; i++)
 	{
 		*m_element++ = scalar * *a_element++;
 	}
 	return M;
 }
 
-void Matrix::multiply( Matrix& a, Matrix& b, Matrix& c)
+/**
+ * @brief	naive matrix product c = a * b
+ *
+ * @param[in]	a	The left matrix
+ * @param[in]	b	The right matrix
+ * @param[out]	c	The result, resized as needed
+ */
+void Matrix::multiply(const Matrix& a, const Matrix& b, Matrix& c)
 {
 	c = a * b;
 }
 
-ostream& operator <<(ostream& out, Matrix m)
+/**
+ * @brief	print the elements of the matrix row after row, tab separated
+ *
+ * @param[in,out]	out	The output stream
+ * @param[in]		m	The matrix to print
+ * @return			ostream&	The output stream
+ */
+ostream& operator <<(ostream& out, const Matrix& m)
 {
-	m.display();
-	out << "matrix" << endl;
+	for (int i = 0; i < m.Rows; i++)
+	{
+		for (int j = 0; j < m.Cols; j++)
+		{
+			out << m.element(i, j) << "\t";
+		}
+		out << endl;
+	}
 	return out;
 }
 
 /**
- * @brief	display the elements of the matrix row after row
+ * @brief	display the size and the elements of the matrix row after row
  */
-void Matrix::display(void)
+void Matrix::display(void) const
 {
-	int rows = this->Rows;
-	int cols = this->Cols;
-
-	cout << rows << " rows x " << cols << " columns" << endl;
-	double* p_element = this->Array;
-
-	for (int i = 0; i < rows; i++)
-	{
-		for (int j = 0; j < cols; j++)
-		{
-
-			cout << *p_element++ << "\t";
-		}
-		cout << endl;
-	}
-	cout << endl;
+	cout << this->Rows << " rows x " << this->Cols << " columns" << endl;
+	cout << *this << endl;
 }
 
-void Matrix::set(int i, int j, double x)
-{
-	double *p = this->pointer(i,j);
-	*p = x;
-}
-void Matrix::submatrix(Matrix &dst, int i1, int i2, int j1, int j2)
+/**
+ * @brief	copy a block of this matrix into another matrix
+ *
+ * @param[out]	dst	The destination matrix, at least (i2 - i1 + 1) x (j2 - j1 + 1)
+ * @param[in]	i1	The first row
+ * @param[in]	i2	The last row (included)
+ * @param[in]	j1	The first column
+ * @param[in]	j2	The last column (included)
+ */
+void Matrix::submatrix(Matrix &dst, int i1, int i2, int j1, int j2) const
 {
 	int rows = i2 - i1 + 1;
 	int cols = j2 - j1 + 1;
-	
+	assert(rows <= dst.Rows && cols <= dst.Cols);
+
 	// number of bytes to copy each row
-	int num_bytes = sizeof(double) * cols;
+	size_t num_bytes = sizeof(double) * cols;
 
 	// copy each sub-rows from the source matrix
 	for (int i = 0; i < rows; i++)
 	{
-		
-		// destination pointer
-		double* p_dst_row_i = dst.pointer(i, 0);
-
-		// source pointer
-		double* p_src_row_i = this->pointer(i + i1,0);
-
-		p_src_row_i += j1;
-		memcpy((void*)p_dst_row_i, (const void*)p_src_row_i, (size_t) num_bytes); 
-
+		memcpy(dst.pointer(i, 0), this->pointer(i + i1, j1), num_bytes);
 	}
-	
 }
 
+/**
+ * @brief	fill the top-left n x m block with 0, 1, 2, ... row after row (handy for tests)
+ *
+ * @param[in]	n	The number of rows to fill
+ * @param[in]	m	The number of columns to fill
+ */
 void Matrix::testMatrix(int n, int m)
 {
-	// Matrix M = Matrix(n, m);
-
 	int k = 0;
 	for (int i = 0; i < n; i++)
 	{
@@ -430,8 +504,20 @@ void Matrix::testMatrix(int n, int m)
 		}
 	}
 }
-// divide in quadrants
-void Matrix::divide(Matrix &a, Matrix &b, Matrix &c, Matrix &d)
+
+/**
+ * @brief	split this matrix into 4 quadrants
+ *
+ * q1 | q2
+ * --------
+ * q3 | q4
+ *
+ * @param[out]	a	The top-left quadrant
+ * @param[out]	b	The top-right quadrant
+ * @param[out]	c	The bottom-left quadrant
+ * @param[out]	d	The bottom-right quadrant
+ */
+void Matrix::divide(Matrix &a, Matrix &b, Matrix &c, Matrix &d) const
 {
 	int n = this->getRows();
 	int m = this->getCols();
@@ -441,198 +527,125 @@ void Matrix::divide(Matrix &a, Matrix &b, Matrix &c, Matrix &d)
 
 	this->submatrix(a, 0, n_2-1, 0, m_2-1);
 	this->submatrix(b, 0, n_2-1, m_2, m-1);
-	this->submatrix(c,n_2, n-1, 0, m_2-1);
+	this->submatrix(c, n_2, n-1, 0, m_2-1);
 	this->submatrix(d, n_2, n-1, m_2, m-1);
-
 }
-void Matrix::concatenate(Matrix& q1, Matrix& q2, Matrix& q3, Matrix& q4)
-{
-	int n = this->getRows();
-	int m = this->getCols();
 
-	int n_2 = n / 2;
-	int m_2 = m / 2;
+/**
+ * @brief	assemble 4 quadrants of equal size into this matrix (inverse of divide)
+ *
+ * @param[in]	q1	The top-left quadrant
+ * @param[in]	q2	The top-right quadrant
+ * @param[in]	q3	The bottom-left quadrant
+ * @param[in]	q4	The bottom-right quadrant
+ */
+void Matrix::concatenate(const Matrix& q1, const Matrix& q2, const Matrix& q3, const Matrix& q4)
+{
+	int n_2 = q1.getRows();
+	int m_2 = q1.getCols();
+	assert(this->Rows == 2 * n_2 && this->Cols == 2 * m_2);
+
 	// number of bytes to copy each row
-	int num_bytes = sizeof(double) * n_2;
+	size_t num_bytes = sizeof(double) * m_2;
 
-	// copy rows from q1 to destination matrix 
-	for (int i = 0; i < n_2; i++)
-	{ 
-		// destination pointer
-		double* p_dst_row_i = this->pointer(i, 0);
-
-		// source pointer
-		double* p_src_row_i = q1.pointer(i, 0);
-
-		// copy row to destination
-		memcpy((void*)p_dst_row_i, (const void*)p_src_row_i, (size_t)num_bytes);
-	}
-	// copy rows from q2 to destination matrix 
 	for (int i = 0; i < n_2; i++)
 	{
-		// destination pointer
-		double* p_dst_row_i = this->pointer(i , m_2);
-
-		// source pointer
-		double* p_src_row_i = q2.pointer(i, 0);
-
-		// copy row to destination
-		memcpy((void*)p_dst_row_i, (const void*)p_src_row_i, (size_t)num_bytes);
+		memcpy(this->pointer(i, 0), q1.pointer(i, 0), num_bytes);
+		memcpy(this->pointer(i, m_2), q2.pointer(i, 0), num_bytes);
+		memcpy(this->pointer(i + n_2, 0), q3.pointer(i, 0), num_bytes);
+		memcpy(this->pointer(i + n_2, m_2), q4.pointer(i, 0), num_bytes);
 	}
-
-	// copy rows from q3 to destination matrix 
-	for (int i = 0; i < n_2; i++)
-	{
-		// destination pointer
-		double* p_dst_row_i = this->pointer(i + n_2, 0);
-
-		// source pointer
-		double* p_src_row_i = q3.pointer(i, 0);
-
-		// copy row to destination
-		memcpy((void*)p_dst_row_i, (const void*)p_src_row_i, (size_t)num_bytes);
-	}
-
-	// copy rows from q3 to destination matrix 
-	for (int i = 0; i < n_2; i++)
-	{
-		// destination pointer
-		double* p_dst_row_i = this->pointer(i + n_2, m_2);
-
-		// source pointer
-		double* p_src_row_i = q4.pointer(i, 0);
-
-		// copy row to destination
-		memcpy((void*)p_dst_row_i, (const void*)p_src_row_i, (size_t)num_bytes);
-	}
-
 }
 
-// square matrices only
-void Matrix::StrassenMultiply(Matrix &A , Matrix& B, Matrix &C)
+/**
+ * @brief	matrix product c = a * b using Strassen's algorithm (7 recursive products instead of 8)
+ *
+ * Square matrices larger than STRASSEN_THRESHOLD are split into quadrants; odd sizes are
+ * padded with a zero row and column. Smaller or non-square matrices use the naive product.
+ *
+ * @param[in]	A	The left matrix
+ * @param[in]	B	The right matrix
+ * @param[out]	C	The result, resized as needed (may be the same object as A or B)
+ */
+void Matrix::StrassenMultiply(const Matrix &A , const Matrix& B, Matrix &C)
 {
-	int n = this->getRows();
-	int m = this->getCols();
-
-	int n_2 = n / 2;
-	int m_2 = m / 2;
-	// check size 
-	if (this->getCols() != B.getRows())
+	// check size
+	if (A.getCols() != B.getRows())
 	{
 		cerr << "incompatible sizes" << endl;
+		C = Matrix(0, 0);
 		return;
 	}
+
+	int n = A.getRows();
+
 	// deal with base case
-
-	if (this->getCols() <= 256)
+	if (n <= STRASSEN_THRESHOLD || n != A.getCols() || n != B.getCols())
 	{
-		C.multiply(A, B, C);
-	}
-	else
-	{
-		// divide into 4 quadrants
-		Matrix a = Matrix(n_2, m_2);
-		Matrix b = Matrix(n_2, m_2);
-		Matrix c = Matrix(n_2, m_2); 
-		Matrix d = Matrix(n_2, m_2);
-
-		A.divide(a, b, c, d);
-
-		// divide into 4 quadrants
-		Matrix e = Matrix(n_2, m_2);
-		Matrix f = Matrix(n_2, m_2);
-		Matrix g = Matrix(n_2, m_2);
-		Matrix h = Matrix(n_2, m_2);
-
-		B.divide(e, f, g, h);
-
-		// conquer
-		Matrix p1 = Matrix(n_2, m_2);
-
-		Matrix r1 = f - h;
-
-		p1.StrassenMultiply(a, r1, p1);
-		r1.free();
-		
-		Matrix r2 = a + b;
-
-		Matrix p2 = Matrix(n_2, m_2);
-
-		p2.StrassenMultiply(h, r2, p2);
-		r2.free();
-
-		Matrix r3 = c + d;
-		Matrix p3 = Matrix(n_2, m_2);
-
-		p3.StrassenMultiply(e, r3, p3);
-		r3.free();
-		Matrix r4 = g - e;
-		Matrix p4 = Matrix(n_2, m_2);
-
-		p4.StrassenMultiply(d, r4, p4);
-
-		r4.free();
-		Matrix r5 = a + d;
-		Matrix r6 = e + h;
-		Matrix p5 = Matrix(n_2, m_2);
-
-		p5.StrassenMultiply(r5, r6, p5);
-		// delete unnecessary matrices to save space
-		r5.free();
-		r6.free();
-
-
-		Matrix r7 = b - d;
-		b.free();
-		d.free();
-		Matrix r8 = g + h;
-		g.free();
-		h.free();
-		Matrix p6 = Matrix(n_2, m_2);
-
-		p6.StrassenMultiply(r7, r8, p6);
-		// delete unnecessary matrices to save space
-		r7.free();
-		r8.free();
-		
-		Matrix r9 = a - c;
-		a.free();
-		c.free();
-		Matrix r10 = e + f;
-		e.free();
-		f.free();
-
-		Matrix p7 = Matrix(n_2, m_2);
-		p7.StrassenMultiply(r9, r10, p7);
-		// delete unnecessary matrices to save space
-		r9.free();
-		r10.free();
-
-		// recombine
-
-		Matrix q1 = p5 + p4 - p2 + p6;
-		p6.free();
-		Matrix q2 = p1 + p2;
-		p2.free();
-		Matrix q3 = p3 + p4;
-		p4.free();
-		Matrix q4 = p1 + p5 - p3 - p7;
-
-		// delete unnecessary matrices to save space
-		p1.free();
-		p3.free();
-		p5.free();
-		p7.free();
-		
-		C.concatenate(q1, q2, q3, q4);
-		q1.free();
-		q2.free();
-		q3.free();
-		q4.free();
+		multiply(A, B, C);
+		return;
 	}
 
+	if (n % 2 != 0)
+	{
+		// pad with a zero row and column so the matrices split into equal quadrants
+		Matrix A_pad = Matrix(n + 1, n + 1);
+		Matrix B_pad = Matrix(n + 1, n + 1);
+		for (int i = 0; i < n; i++)
+		{
+			memcpy(A_pad.pointer(i, 0), A.pointer(i, 0), sizeof(double) * n);
+			memcpy(B_pad.pointer(i, 0), B.pointer(i, 0), sizeof(double) * n);
+		}
+		Matrix C_pad;
+		StrassenMultiply(A_pad, B_pad, C_pad);
 
+		Matrix result = Matrix(n, n);
+		C_pad.submatrix(result, 0, n - 1, 0, n - 1);
+		C = move(result);
+		return;
+	}
 
+	int n_2 = n / 2;
 
+	// divide into 4 quadrants
+	//	A = | a b |		B = | e f |
+	//		| c d |			| g h |
+	Matrix a = Matrix(n_2, n_2);
+	Matrix b = Matrix(n_2, n_2);
+	Matrix c = Matrix(n_2, n_2);
+	Matrix d = Matrix(n_2, n_2);
 
+	A.divide(a, b, c, d);
+
+	Matrix e = Matrix(n_2, n_2);
+	Matrix f = Matrix(n_2, n_2);
+	Matrix g = Matrix(n_2, n_2);
+	Matrix h = Matrix(n_2, n_2);
+
+	B.divide(e, f, g, h);
+
+	// conquer : the matrix product is not commutative, operands must stay in this order
+	Matrix p1, p2, p3, p4, p5, p6, p7;
+
+	StrassenMultiply(a, f - h, p1);			// p1 = a (f - h)
+	StrassenMultiply(a + b, h, p2);			// p2 = (a + b) h
+	StrassenMultiply(c + d, e, p3);			// p3 = (c + d) e
+	StrassenMultiply(d, g - e, p4);			// p4 = d (g - e)
+	StrassenMultiply(a + d, e + h, p5);		// p5 = (a + d)(e + h)
+	StrassenMultiply(b - d, g + h, p6);		// p6 = (b - d)(g + h)
+	StrassenMultiply(a - c, e + f, p7);		// p7 = (a - c)(e + f)
+
+	// delete unnecessary matrices to save space
+	a.free(); b.free(); c.free(); d.free();
+	e.free(); f.free(); g.free(); h.free();
+
+	// recombine
+	Matrix q1 = p5 + p4 - p2 + p6;
+	Matrix q2 = p1 + p2;
+	Matrix q3 = p3 + p4;
+	Matrix q4 = p1 + p5 - p3 - p7;
+
+	Matrix result = Matrix(n, n);
+	result.concatenate(q1, q2, q3, q4);
+	C = move(result);
 }

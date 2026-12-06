@@ -1,0 +1,23 @@
+# Doxygen configuration for matrix2 ; run "doxygen Doxyfile" (or "make docs")
+# from the repository root. Settings not listed here keep doxygen's defaults.
+
+PROJECT_NAME           = matrix2
+PROJECT_BRIEF          = "A C++ library for matrix operations"
+OUTPUT_DIRECTORY       = docs
+
+INPUT                  = README.md Matrix.h Matrix.cpp Test.cpp Test2.cpp
+USE_MDFILE_AS_MAINPAGE = README.md
+FILE_PATTERNS          = *.h *.cpp *.md
+RECURSIVE              = NO
+
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = YES
+EXTRACT_STATIC         = YES
+SOURCE_BROWSER         = YES
+
+GENERATE_HTML          = YES
+GENERATE_TREEVIEW      = YES
+GENERATE_LATEX         = NO
+
+QUIET                  = YES
+WARN_IF_UNDOCUMENTED   = YES

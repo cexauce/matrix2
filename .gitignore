@@ -1,0 +1,17 @@
+# build outputs
+/test
+/benchmark
+*.o
+*.exe
+
+# generated documentation (make docs)
+/docs/
+
+# Visual Studio
+/x64
+/Debug
+/Release
+.vs/
+*.vcxproj
+*.vcxproj.filters
+*.vcxproj.user
